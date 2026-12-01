@@ -1664,6 +1664,28 @@ async function loadFolderFiles(folder, offset = 0) {
   }
 }
 
+// Fetch every file in a folder (all pages) and keep them in memory. Whole-folder
+// actions like Download need the full list, not just the first page on screen.
+async function loadAllFolderFiles(folder) {
+  const key  = folder ?? '';
+  const list = [];
+  let total  = 0;
+  for (let offset = 0; ;) {
+    const data = await api(`/api/files/in?folder=${encodeURIComponent(key)}&limit=1000&offset=${offset}`);
+    if (!data) return null;
+    const page = data.files || [];
+    list.push(...page);
+    total   = data.total ?? list.length;
+    offset += page.length;
+    if (!page.length || offset >= total) break;
+  }
+  for (const f of list) files[f.id] = f;
+  folderPageState[key] = { loaded: list.length, total };
+  loadedFolders.add(key);
+  render();
+  return list;
+}
+
 function render() {
   if (role === 'owner') renderOwner();
   else renderEditor();
@@ -2158,22 +2180,6 @@ async function ownerDownloadFile(id, name, btn) {
   }
 }
 
-async function downloadFolderOwner(folder) {
-  if (!loadedFolders.has(folder)) await loadFolderFiles(folder);
-  const toDownload = Object.values(files).filter(f => (f.folder || '') === folder && f.status === 'available');
-  if (!toDownload.length) return;
-  const urls = await Promise.all(toDownload.map(f =>
-    api(`/api/files/${f.id}/presign`, { method: 'POST' }).then(d => ({ url: d.url, name: f.name })).catch(() => null)
-  ));
-  urls.filter(Boolean).forEach((d, i) => {
-    setTimeout(() => {
-      const a = document.createElement('a');
-      a.href = d.url; a.download = d.name;
-      document.body.appendChild(a); a.click(); a.remove();
-    }, i * 800);
-  });
-}
-
 // Download all files under a folder prefix (including subfolders) as a ZIP
 function downloadZip(folder) {
   const qs = folder ? '?folder=' + encodeURIComponent(folder) : '';
@@ -2304,7 +2310,7 @@ async function downloadFolderTree(folder, btn) {
 async function saveItemToDir(item, idx) {
   try {
     const existing = await (await item.dir.getFileHandle(item.name)).getFile();
-    if (existing.size === item.size) return;
+    if (existing.size === item.size) { item.skipped = true; return; }
   } catch {}
 
   const fh       = await item.dir.getFileHandle(item.name, { create: true });
@@ -2368,23 +2374,17 @@ function renderEditor() {
     const allReady     = summary.uploading_count === 0 && summary.available_count > 0;
     const safeKey      = key.replace(/\\/g,'\\\\').replace(/'/g,"\\'");
 
-    // Download status badge
+    // Download status badge. Uses the server's counts for the whole folder, so a
+    // folder only partly loaded on screen can't claim "All downloaded".
     let dlBadgeHtml;
-    if (loadedFolders.has(key)) {
-      const ff      = Object.values(files).filter(f => (f.folder||'') === key && f.status !== 'deleted' && f.status !== 'deleting');
-      const dlCount = ff.filter(f => f.downloaded_at).length;
-      const total   = ff.length;
-      if (total > 0 && dlCount === total)
-        dlBadgeHtml = `<span class="status-badge" style="background:var(--warn);color:#fff">All downloaded</span>`;
-      else if (dlCount > 0)
-        dlBadgeHtml = `<span class="status-badge" style="background:var(--warn);color:#fff">${dlCount}/${total} downloaded</span>`;
-      else if (anyUploading)
-        dlBadgeHtml = `<span class="status-badge uploading">Uploading</span>`;
-      else
-        dlBadgeHtml = `<span class="status-badge available">Ready</span>`;
-    } else {
+    const dlCount = summary.downloaded_count || 0;
+    const total   = summary.file_count || 0;
+    if (total > 0 && dlCount >= total)
+      dlBadgeHtml = `<span class="status-badge" style="background:var(--warn);color:#fff">All downloaded</span>`;
+    else if (dlCount > 0)
+      dlBadgeHtml = `<span class="status-badge" style="background:var(--warn);color:#fff">${dlCount}/${total} downloaded</span>`;
+    else
       dlBadgeHtml = `<span class="status-badge ${allReady?'available':'uploading'}">${allReady?'Ready':'Uploading'}</span>`;
-    }
 
     let expandedContent = '';
     if (isExpanded) {
@@ -2666,17 +2666,30 @@ async function downloadFolderAll(folder, btn) {
     return;
   }
 
-  if (!loadedFolders.has(folder)) await loadFolderFiles(folder);
-  const toDownload = Object.values(files).filter(f =>
-    (f.folder || '') === folder && f.status === 'available'
-  );
-  if (!toDownload.length) return;
+  dlQueueRunning = true; // hold the queue while the folder is listed
+  const orig = btn?.textContent;
+  if (btn) { btn.disabled = true; btn.textContent = 'Listing…'; }
+
+  // Ask the server for every file in the folder. The view only loads 200 at a
+  // time, so using what's on screen used to stop the download partway.
+  let toDownload = [];
+  try {
+    const list = await loadAllFolderFiles(folder);
+    toDownload = (list || []).filter(f => (f.folder || '') === folder && f.status === 'available');
+  } catch (e) {
+    toast('Could not list this folder: ' + e.message, 'error');
+  }
+  if (!toDownload.length) {
+    dlQueueRunning = false;
+    if (btn) { btn.disabled = false; btn.textContent = orig; }
+    return;
+  }
 
   if (!downloadDirHandle) {
     toast('No download folder set — files will go to your default Downloads folder', 'warn');
   }
 
-  if (btn) { btn.disabled = true; btn.textContent = 'Queued…'; }
+  if (btn) btn.textContent = 'Queued…';
 
   dlQueueItems = toDownload.map(f => ({
     id: f.id, name: f.name, size: f.size || 0,
@@ -2780,7 +2793,8 @@ function updateDlQueueOverall() {
       msg.textContent = `${failed} file${failed!==1?'s':''} failed`;
       retry.style.display = 'inline-flex';
     } else {
-      msg.textContent = `✓ All ${total} files downloaded`;
+      const skipped = dlQueueItems.filter(i => i.skipped).length;
+      msg.textContent = `✓ All ${total} files downloaded` + (skipped ? ` (${skipped} already there)` : '');
       retry.style.display = 'none';
     }
   }
@@ -2809,6 +2823,15 @@ async function runDlQueue() {
   dlQueueRunning = false;
 }
 
+// True when the saved download folder already holds this file at full size
+async function _alreadyInDlFolder(item) {
+  if (!downloadDirHandle || !item.size) return false;
+  try {
+    const f = await (await downloadDirHandle.getFileHandle(item.name)).getFile();
+    return f.size === item.size;
+  } catch { return false; }
+}
+
 async function downloadQueueItem(item, idx) {
   for (let attempt = 1; attempt <= DL_MAX_ATTEMPTS; attempt++) {
     item.attempts = attempt;
@@ -2820,6 +2843,8 @@ async function downloadQueueItem(item, idx) {
     try {
       if (item.dir) {
         await saveItemToDir(item, idx);
+      } else if (await _alreadyInDlFolder(item)) {
+        item.skipped = true; // re-running a folder only fetches what's missing
       } else {
         const data = await api(`/api/files/${item.id}/download`, { method: 'POST' });
         if (!data?.url) throw new Error('No download URL');
