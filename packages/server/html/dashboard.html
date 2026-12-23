@@ -543,6 +543,7 @@ body.multi-selecting .folder-select-cb { opacity:1; }
   background: var(--card); border: 1.5px solid var(--border);
   border-radius: 12px; box-shadow: 0 8px 32px rgba(0,0,0,0.18);
   max-height: 320px; overflow-y: auto; min-width: 220px;
+  scroll-padding-bottom: 44px;
 }
 .fp-group { border-bottom: 1px solid var(--border); }
 .fp-group:last-child { border-bottom: none; }
@@ -572,6 +573,16 @@ body.multi-selecting .folder-select-cb { opacity:1; }
   cursor: pointer; border-top: 1.5px solid var(--border); font-style: italic;
 }
 .fp-clear:hover { background: var(--sunk); }
+/* Suggestions while typing a folder name */
+.fp-item {
+  padding: 9px 14px; font-size: 13px; font-weight: 600; cursor: pointer;
+  color: var(--text); border-bottom: 1px solid var(--border); overflow-wrap: anywhere;
+}
+.fp-item:hover, .fp-item.active { background: var(--sunk); }
+.fp-item.active { box-shadow: inset 3px 0 0 var(--accent); }
+.fp-parent { font-weight: 400; color: var(--muted); }
+.fp-note { padding: 9px 14px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.fp-status { position: sticky; bottom: 0; background: var(--card); border-top: 1.5px solid var(--border); }
 /* ── Bulk action bar ─────────────────────────────────────────────────────── */
 #bulkBar {
   display: none; position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
@@ -661,6 +672,16 @@ body.multi-selecting .folder-select-cb { opacity:1; }
   display: flex; flex-direction: column; gap: 18px;
 }
 .pr-modal.narrow { width: 440px; }
+/* Delete folders dialog */
+.df-list { max-height: 38vh; overflow-y: auto; border: 1.5px solid var(--border); border-radius: 10px; }
+.df-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 9px 14px; font-size: 13px; border-bottom: 1px solid var(--border); }
+.df-row:last-child { border-bottom: none; }
+.df-name { font-weight: 600; overflow-wrap: anywhere; min-width: 0; }
+.df-size { font-family: var(--mono); font-size: 11px; color: var(--muted); white-space: nowrap; flex: none; }
+.df-shared { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 99px; background: #fef3c7; color: #92400e; font-size: 10px; font-weight: 700; white-space: nowrap; }
+.df-text { font-size: 13.5px; color: var(--ink-2); line-height: 1.55; overflow-wrap: anywhere; }
+.df-bar { height: 6px; border-radius: 99px; background: var(--border); overflow: hidden; }
+.df-bar > div { height: 100%; width: 0; background: var(--danger); transition: width .2s ease; }
 .pr-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .pr-modal-title { font-size: 15px; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; }
 .pr-x { width: 32px; height: 32px; border-radius: 8px; border: 1.5px solid var(--border); background: #fff; color: var(--muted); cursor: pointer; font-size: 15px; flex: none; }
@@ -1312,13 +1333,31 @@ body.multi-selecting .folder-select-cb { opacity:1; }
   </div>
 </div>
 
+<!-- Delete one or more folders -->
+<div class="pr-modal-bg" id="delFoldersModal">
+  <div class="pr-modal" role="dialog" aria-modal="true" aria-labelledby="delFoldersTitle">
+    <div class="pr-modal-head">
+      <span class="pr-modal-title" id="delFoldersTitle">Delete folders</span>
+      <button class="pr-x" id="delFoldersX" onclick="closeDeleteFolders()" aria-label="Close">✕</button>
+    </div>
+    <div id="delFoldersBody" style="display:flex;flex-direction:column;gap:14px"></div>
+    <div class="pr-foot" id="delFoldersFoot">
+      <div class="pr-foot-btns">
+        <button class="pr-plain-btn" id="delFoldersCancel" onclick="closeDeleteFolders()">Cancel</button>
+        <button class="btn-primary" id="delFoldersGo" style="background:var(--danger)" onclick="runDeleteFolders()">Delete</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div class="folder-menu-dropdown" id="prRowMenu" role="menu"></div>
 
 <!-- Multi-folder share bar -->
-<div id="multiShareBar" style="display:none;position:fixed;bottom:28px;left:50%;transform:translateX(-50%);background:linear-gradient(135deg,var(--header-a),var(--header-b));border:1px solid var(--header-line);border-radius:14px;padding:12px 20px;align-items:center;gap:14px;box-shadow:0 2px 4px oklch(0.3 0.04 232/.18),0 20px 48px -12px oklch(0.3 0.04 232/.55);z-index:250;white-space:nowrap">
+<div id="multiShareBar" style="display:none;position:fixed;bottom:28px;left:50%;transform:translateX(-50%);background:linear-gradient(135deg,var(--header-a),var(--header-b));border:1px solid var(--header-line);border-radius:14px;padding:12px 20px;align-items:center;gap:14px;box-shadow:0 2px 4px oklch(0.3 0.04 232/.18),0 20px 48px -12px oklch(0.3 0.04 232/.55);z-index:250;white-space:nowrap;width:max-content;max-width:calc(100vw - 24px);flex-wrap:wrap;justify-content:center">
   <span id="multiShareCount" style="font-size:13px;font-weight:700;color:var(--header-ink)"></span>
   <div style="width:1px;align-self:stretch;background:var(--header-line);margin:2px 0"></div>
   <button id="multiShareCopyBtn" style="padding:8px 18px;font-size:13px;font-weight:700;background:var(--accent);color:#0b1f2a;border:none;border-radius:8px;cursor:pointer;font-family:inherit" onclick="copyMultiShare()">Copy share links</button>
+  <button id="multiDeleteBtn" style="display:none;padding:8px 14px;font-size:13px;font-weight:700;background:#fee2e2;color:#b91c1c;border:none;border-radius:8px;cursor:pointer;font-family:inherit" onclick="openDeleteFolders([...multiShareSelected])">Delete…</button>
   <button style="padding:8px 12px;font-size:13px;background:oklch(1 0 0/.08);color:var(--header-ink);border:1px solid var(--header-line);border-radius:8px;cursor:pointer;font-family:inherit" onclick="clearMultiShare()">Clear</button>
 </div>
 
@@ -1664,9 +1703,9 @@ async function loadFolderFiles(folder, offset = 0) {
   }
 }
 
-// Fetch every file in a folder (all pages) and keep them in memory. Whole-folder
-// actions like Download need the full list, not just the first page on screen.
-async function loadAllFolderFiles(folder) {
+// Fetch every file in a folder (all pages). Whole-folder actions like Download and
+// Delete need the full list, not just the first page on screen.
+async function fetchAllFolderFiles(folder) {
   const key  = folder ?? '';
   const list = [];
   let total  = 0;
@@ -1679,6 +1718,15 @@ async function loadAllFolderFiles(folder) {
     offset += page.length;
     if (!page.length || offset >= total) break;
   }
+  return { list, total };
+}
+
+// Same, but keeps the files in memory and shows them.
+async function loadAllFolderFiles(folder) {
+  const key  = folder ?? '';
+  const data = await fetchAllFolderFiles(key);
+  if (!data) return null;
+  const { list, total } = data;
   for (const f of list) files[f.id] = f;
   folderPageState[key] = { loaded: list.length, total };
   loadedFolders.add(key);
@@ -1999,7 +2047,9 @@ function renderLibrary() {
     treeGroupMap.get(topKey).push(s);
   }
 
+  ownerGroupKeys.clear();
   grid.innerHTML = [...treeGroupMap.entries()].map(([topKey, groupSummaries]) => {
+    ownerGroupKeys.set(topKey, groupSummaries.map(s => s.folder ?? ''));
     // Single folder at this level — no grouping needed
     if (groupSummaries.length === 1 && (groupSummaries[0].folder ?? '') === topKey) {
       return renderOwnerFolderCard(groupSummaries[0], topKey || '(root)', false);
@@ -2023,7 +2073,7 @@ function renderLibrary() {
     return `
       <div class="folder-group" data-folder-key="${esc(topKey)}" style="margin-bottom:12px;border:none;box-shadow:0 2px 20px oklch(0.3 0.04 232/.16)">
         <div class="folder-group-header folder-group-header--top" onclick="toggleOwnerGroup('${safeTopKey}')" style="border-radius:${isCollapsed?'var(--r)':'var(--r) var(--r) 0 0'}">
-          <label class="folder-cb-label" onmousedown="event.stopPropagation()" onclick="event.stopPropagation()"><input type="checkbox" class="folder-select-cb" data-folder-key="${esc(topKey)}" onchange="toggleMultiShare(this)" style="accent-color:var(--accent);width:15px;height:15px;"></label>
+          <label class="folder-cb-label" onmousedown="event.stopPropagation()" onclick="event.stopPropagation()"><input type="checkbox" class="folder-select-cb" data-group="1" data-folder-key="${esc(topKey)}" onchange="toggleMultiShare(this)" style="accent-color:var(--accent);width:15px;height:15px;"></label>
           <span class="drag-handle" draggable="true" title="Drag to move folder">⠿</span>
           <div style="width:38px;height:38px;border-radius:10px;background:oklch(1 0 0/.12);border:1px solid var(--header-line);display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:18px;font-weight:800;color:var(--header-ink);font-family:var(--mono)">${topIconLetter}</div>
           <div class="folder-group-info" style="flex:1;min-width:0">
@@ -2053,6 +2103,7 @@ function renderLibrary() {
           </div>`}
       </div>`;
   }).join('');
+  syncFolderTicks();
 
   // Upload badge
   const totalUploading = folderSummaries.reduce((s, f) => s + (f.uploading_count || 0), 0);
@@ -2499,6 +2550,7 @@ function renderEditor() {
           </div>`}
       </div>`;
   }).join('');
+  syncFolderTicks();
 
   // History — from any loaded folders
   const historyGrid  = document.getElementById('historyGrid');
@@ -3146,37 +3198,149 @@ function bulkMove() {
   openMoveFiles(ids, currentFolder);
 }
 
-async function deleteFolder(key) {
-  if (!loadedFolders.has(key)) await loadFolderFiles(key);
-  const folderFiles = Object.values(files).filter(f => (f.folder || '') === key && f.status !== 'deleted');
-  if (!folderFiles.length) return;
-  const label = key || 'root';
-  if (!confirm(`Delete all ${folderFiles.length} file${folderFiles.length !== 1 ? 's' : ''} in "${label}" from R2? This cannot be undone.`)) return;
-  try {
-    await Promise.all(folderFiles.map(f => api(`/api/files/${f.id}`, { method: 'DELETE' })));
-    toast(`Deleted ${folderFiles.length} file${folderFiles.length !== 1 ? 's' : ''} from R2`);
-  } catch(e) { toast(e.message, 'error'); }
+function deleteFolder(key) {
+  openDeleteFolders([key]);
 }
 
-async function deleteTopFolder(topKey) {
-  // Collect all sub-folder keys that belong to this top-level group
-  const subKeys = folderSummaries
+function deleteTopFolder(topKey) {
+  openDeleteFolders(folderSummaries
     .map(s => s.folder ?? '')
-    .filter(k => k === topKey || k.startsWith(topKey + '/'));
-
-  // Load any sub-folders whose files haven't been fetched yet
-  await Promise.all(subKeys.filter(k => !loadedFolders.has(k)).map(k => loadFolderFiles(k)));
-
-  const toDelete = Object.values(files).filter(f =>
-    subKeys.includes(f.folder ?? '') && f.status !== 'deleted'
-  );
-  if (!toDelete.length) { toast('No files to delete'); return; }
-  if (!confirm(`Delete all ${toDelete.length} file${toDelete.length !== 1 ? 's' : ''} in "${topKey}" from R2? This cannot be undone.`)) return;
-  try {
-    await Promise.all(toDelete.map(f => api(`/api/files/${f.id}`, { method: 'DELETE' })));
-    toast(`Deleted ${toDelete.length} file${toDelete.length !== 1 ? 's' : ''} from R2`);
-  } catch(e) { toast(e.message, 'error'); }
+    .filter(k => k === topKey || k.startsWith(topKey + '/')));
 }
+
+// ── Delete folders (one or many) ──────────────────────────────────────────────
+const DELETE_CONCURRENCY = 6;
+let _delFolders = null; // { files, keys, busy } for the open dialog
+
+// Run fn over items, a few at a time
+async function _runLimited(items, limit, fn) {
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) await fn(items[next++]);
+  }));
+}
+
+function _isShared(key) {
+  return shareLinksCache.some(l => {
+    const f = l.folder ?? '';
+    return f === key || key.startsWith(f + '/') || f.startsWith(key + '/');
+  });
+}
+
+async function openDeleteFolders(keys) {
+  if (_delFolders?.busy || !keys.length) return;
+  const plan = _delFolders = { files: [], keys: [], busy: false };
+  const body = document.getElementById('delFoldersBody');
+  const go   = document.getElementById('delFoldersGo');
+  document.getElementById('delFoldersTitle').textContent = keys.length === 1 ? 'Delete folder' : 'Delete folders';
+  body.innerHTML = `<p class="df-text">Checking what's inside…</p>`;
+  go.style.display = ''; go.disabled = true; go.textContent = 'Delete';
+  document.getElementById('delFoldersCancel').textContent = 'Cancel';
+  document.getElementById('delFoldersModal').classList.add('open');
+  document.getElementById('delFoldersCancel').focus();
+
+  // Ask the server now, so the list is what's really there and not what this page last saw
+  const found = new Map();
+  try {
+    await _runLimited([...new Set(keys)], 4, async key => {
+      const data = await fetchAllFolderFiles(key);
+      if (!data) throw new Error('Could not read the folder');
+      found.set(key, [...new Map(data.list.map(f => [f.id, f])).values()]);
+    });
+  } catch (e) {
+    if (_delFolders === plan) body.innerHTML = `<p class="pr-err">Couldn't check the folders, so nothing was deleted. Try again. (${esc(e.message)})</p>`;
+    return;
+  }
+  if (_delFolders !== plan) return; // closed while loading
+
+  const names = [...found.keys()].sort((a, b) => a.localeCompare(b));
+  const uploading = names.filter(k => found.get(k).some(f => f.status === 'uploading'));
+  const empty     = names.filter(k => !found.get(k).length);
+  const deleting  = names.filter(k => !uploading.includes(k) && !empty.includes(k));
+  plan.keys  = deleting;
+  plan.files = deleting.flatMap(k => found.get(k));
+  const size = list => fmtBytes(list.reduce((s, f) => s + (f.size || 0), 0));
+  const n    = (count, word) => `${count.toLocaleString()} ${word}${count !== 1 ? 's' : ''}`;
+  const list = ks => ks.map(k => esc(k || '(no folder)')).join(', ');
+  const shared = deleting.filter(_isShared);
+
+  body.innerHTML = (deleting.length ? `
+      <div class="df-list">${deleting.map(k => `
+        <div class="df-row">
+          <span class="df-name">${esc(k || '(no folder)')}${shared.includes(k) ? '<span class="df-shared">shared link</span>' : ''}</span>
+          <span class="df-size">${n(found.get(k).length, 'file')} · ${size(found.get(k))}</span>
+        </div>`).join('')}
+      </div>
+      <p class="df-text"><strong>${n(deleting.length, 'folder')}, ${n(plan.files.length, 'file')}, ${size(plan.files)}.</strong> They'll be deleted for good. There's no undo.</p>`
+      : `<p class="df-text">There's nothing to delete here.</p>`)
+    + (shared.length ? `<p class="df-text">⚠ ${shared.length === 1 ? 'One of these has' : `${shared.length} of these have`} a share link that still works. Anyone using it will lose these files.</p>` : '')
+    + (uploading.length ? `<p class="df-text"><strong>Leaving alone, still uploading:</strong> ${list(uploading)}</p>` : '')
+    + (empty.length ? `<p class="df-text"><strong>Already empty:</strong> ${list(empty)}</p>` : '');
+  if (deleting.length) { go.disabled = false; go.textContent = `Delete ${n(plan.files.length, 'file')}`; }
+  else { go.style.display = 'none'; document.getElementById('delFoldersCancel').textContent = 'Close'; }
+}
+
+function closeDeleteFolders() {
+  if (_delFolders?.busy) return; // part-way through, keep the progress on screen
+  _delFolders = null;
+  document.getElementById('delFoldersModal').classList.remove('open');
+}
+
+async function runDeleteFolders() {
+  const plan = _delFolders;
+  if (!plan || plan.busy || !plan.files.length) return;
+  plan.busy = true;
+  const total = plan.files.length;
+  const foot = document.getElementById('delFoldersFoot');
+  const x    = document.getElementById('delFoldersX');
+  foot.style.display = 'none'; x.disabled = true;
+  document.getElementById('delFoldersBody').innerHTML =
+    `<p class="df-text" id="delFoldersCount"></p><div class="df-bar"><div id="delFoldersBar"></div></div><p class="pr-hint">Keep this page open until it's finished.</p>`;
+  let done = 0, failed = 0, signedOut = false;
+  const progress = () => {
+    const el = document.getElementById('delFoldersCount');
+    if (el) el.textContent = `Deleted ${done.toLocaleString()} of ${total.toLocaleString()} files…`;
+    const bar = document.getElementById('delFoldersBar');
+    if (bar) bar.style.width = `${Math.round((done + failed) / total * 100)}%`;
+  };
+  progress();
+  await _runLimited(plan.files, DELETE_CONCURRENCY, async f => {
+    if (signedOut) { failed++; return; }
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const res = await api(`/api/files/${f.id}`, { method: 'DELETE' });
+        if (!res) { signedOut = true; failed++; break; }
+        delete files[f.id]; done++; break;
+      } catch (e) {
+        if (e.message === 'Not found') { delete files[f.id]; done++; break; } // already gone
+        if (attempt >= 3) { failed++; break; }
+        await new Promise(r => setTimeout(r, 1000 * attempt));
+      }
+    }
+    progress();
+  });
+  // Start these folders fresh, then take the real counts from the server
+  for (const k of plan.keys) { loadedFolders.delete(k); delete folderPageState[k]; expandedFolders.delete(k); }
+  plan.busy = false;
+  foot.style.display = ''; x.disabled = false;
+  clearMultiShare();
+  const count = c => `${c.toLocaleString()} file${c !== 1 ? 's' : ''}`;
+  if (failed) {
+    // Stay open so this isn't missed
+    plan.files = [];
+    document.getElementById('delFoldersBody').innerHTML = `<p class="df-text"><strong>Deleted ${count(done)}, but ${count(failed)} couldn't be deleted.</strong> They're still in your library. Try those folders again.</p>`;
+    document.getElementById('delFoldersGo').style.display = 'none';
+    document.getElementById('delFoldersCancel').textContent = 'Close';
+  } else {
+    closeDeleteFolders();
+    toast(`Deleted ${count(done)} from ${plan.keys.length} folder${plan.keys.length !== 1 ? 's' : ''}`);
+  }
+  await loadFolders();
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && document.getElementById('delFoldersModal')?.classList.contains('open')) closeDeleteFolders();
+});
 
 async function keepFile(id) {
   try {
@@ -3548,7 +3712,7 @@ function setupDropZone({ zoneId, inputId, folderInputId, queueId, cancelAllId, c
 
   zone.addEventListener('click', () => input.click());
   input.addEventListener('change', () => {
-    const folder = document.getElementById(folderInputId)?.value.trim() || '';
+    const folder = folderFromBox(folderInputId);
     enqueueWithDedupe([...input.files], folder, ctx);
     input.value = '';
   });
@@ -3558,7 +3722,7 @@ function setupDropZone({ zoneId, inputId, folderInputId, queueId, cancelAllId, c
   zone.addEventListener('drop', async e => {
     e.preventDefault();
     zone.style.borderColor = 'var(--border2)';
-    const folder = document.getElementById(folderInputId)?.value.trim() || '';
+    const folder = folderFromBox(folderInputId);
     const items = [...e.dataTransfer.items];
     const pairs = [];
     await Promise.all(items.map(item => {
@@ -3611,7 +3775,7 @@ async function enqueueBatchWithDedupe(pairs, ctx) {
 }
 
 function handleBrowserFiles(fileList) {
-  const folder = document.getElementById('uploadFolderLabel')?.value.trim() || '';
+  const folder = folderFromBox('uploadFolderLabel');
   const ctx = { queueId:'uploadQueue', cancelAllId:'cancelAllUploads', cancelClass:'upload-cancel' };
   enqueueWithDedupe([...fileList], folder, ctx);
   document.getElementById('filePickerInput').value = '';
@@ -3859,7 +4023,7 @@ async function _putWithRetry(getUrl, body, onProgress, isCancelled, label, onWai
 // Closing the tab stops an upload. Warn first — dropping the same file in again later
 // picks up where it stopped, but only while the half-finished pieces are kept (7 days).
 window.addEventListener('beforeunload', e => {
-  if (_activeUploadIds.size > 0 || dlQueueRunning) { e.preventDefault(); e.returnValue = ''; }
+  if (_activeUploadIds.size > 0 || dlQueueRunning || _delFolders?.busy) { e.preventDefault(); e.returnValue = ''; }
 });
 
 // ── Main upload function ──────────────────────────────────────────────────────
@@ -4466,33 +4630,35 @@ document.getElementById('shareModal')?.addEventListener('click', e => {
 // ── Multi-folder share ────────────────────────────────────────────────────────
 const multiShareSelected = new Set();
 
+// The dark header of a group stands for every folder shown under it
+const ownerGroupKeys = new Map(); // top-level name -> folder keys on screen
+
 function toggleMultiShare(cb) {
-  const key = cb.dataset.folderKey;
-
-  // Look for child checkboxes within the same folder-group DOM element (works when expanded)
-  const group = cb.closest('.folder-group');
-  const domChildren = group
-    ? [...group.querySelectorAll('.folder-select-cb')].filter(c => c !== cb)
-    : [];
-
-  // Fall back to folderSummaries when group is collapsed (no child DOM elements)
-  const summaryChildren = folderSummaries.filter(s => (s.folder ?? '').startsWith(key + '/'));
-
-  if (domChildren.length > 0) {
-    domChildren.forEach(c => {
-      c.checked = cb.checked;
-      if (cb.checked) multiShareSelected.add(c.dataset.folderKey);
-      else multiShareSelected.delete(c.dataset.folderKey);
-    });
-  } else if (summaryChildren.length > 0) {
-    summaryChildren.forEach(s => {
-      if (cb.checked) multiShareSelected.add(s.folder ?? '');
-      else multiShareSelected.delete(s.folder ?? '');
-    });
-  } else {
-    if (cb.checked) multiShareSelected.add(key);
-    else multiShareSelected.delete(key);
+  const keys = cb.dataset.group ? (ownerGroupKeys.get(cb.dataset.folderKey) || []) : [cb.dataset.folderKey];
+  for (const k of keys) {
+    if (cb.checked) multiShareSelected.add(k);
+    else multiShareSelected.delete(k);
   }
+  syncFolderTicks();
+}
+
+// The list is redrawn whenever a file changes, which wipes the tick boxes. Put them back
+// so what's ticked on screen always matches what Share and Delete will act on.
+function syncFolderTicks() {
+  if (multiShareSelected.size) {
+    const real = new Set(folderSummaries.map(s => s.folder ?? ''));
+    for (const k of [...multiShareSelected]) if (!real.has(k)) multiShareSelected.delete(k);
+  }
+  document.querySelectorAll('.folder-select-cb').forEach(cb => {
+    if (cb.dataset.group) {
+      const keys = ownerGroupKeys.get(cb.dataset.folderKey) || [];
+      const on   = keys.filter(k => multiShareSelected.has(k)).length;
+      cb.checked       = keys.length > 0 && on === keys.length;
+      cb.indeterminate = on > 0 && on < keys.length;
+    } else {
+      cb.checked = multiShareSelected.has(cb.dataset.folderKey);
+    }
+  });
   updateMultiShareBar();
 }
 
@@ -4502,13 +4668,13 @@ function updateMultiShareBar() {
   document.body.classList.toggle('multi-selecting', n > 0);
   if (n === 0) { bar.style.display = 'none'; return; }
   document.getElementById('multiShareCount').textContent = `${n} folder${n !== 1 ? 's' : ''} selected`;
+  document.getElementById('multiDeleteBtn').style.display = role === 'owner' ? '' : 'none';
   bar.style.display = 'flex';
 }
 
 function clearMultiShare() {
   multiShareSelected.clear();
-  document.querySelectorAll('.folder-select-cb').forEach(cb => cb.checked = false);
-  updateMultiShareBar();
+  syncFolderTicks();
 }
 
 async function copyMultiShare() {
@@ -4778,7 +4944,7 @@ document.getElementById('selectAll')?.addEventListener('change', function() {
 
 document.getElementById('browseUploadBtn')?.addEventListener('click', async () => {
   if (!selectedFiles.size) { toast('Select at least one file first', 'error'); return; }
-  const folder = document.getElementById('browseFolder').value.trim();
+  const folder = folderFromBox('browseFolder');
   const paths = [...selectedFiles];
   try {
     const result = await agentCommand('upload', { paths, folder });
@@ -5830,10 +5996,16 @@ document.getElementById('watchDirSelectBtn').addEventListener('click', async () 
 
 
 // ── Folder picker ─────────────────────────────────────────────────────────────
-let _fpTarget = null;
+let _fpTarget  = null;
+let _fpMatches = []; // folders suggested for what's typed, best first
+let _fpActive  = -1; // highlighted suggestion
+let _fpArrowed = false;
+let _fpFilling = false; // true while a pick is being written into the box
+const FP_MAX_SUGGESTIONS = 12;
 
 function openFolderPicker(inputEl) {
   _fpTarget = inputEl;
+  _fpMatches = []; _fpActive = -1; _fpArrowed = false;
   const dd = document.getElementById('folderPickerDropdown');
 
   // Build tree from folderSummaries
@@ -5864,12 +6036,120 @@ function openFolderPicker(inputEl) {
     </div>`;
   }).join('') + `<div class="fp-clear" onclick="fpSelect('')">✕ Clear (no folder)</div>`;
 
-  // Position below input
+  _fpShowBelow(inputEl);
+}
+
+function _fpShowBelow(inputEl) {
+  const dd = document.getElementById('folderPickerDropdown');
   const rect = inputEl.getBoundingClientRect();
   dd.style.left = rect.left + 'px';
   dd.style.top  = (rect.bottom + 4) + 'px';
   dd.style.width = Math.max(rect.width, 240) + 'px';
   dd.style.display = 'block';
+  dd.scrollTop = 0;
+}
+
+function _fpClose() {
+  document.getElementById('folderPickerDropdown').style.display = 'none';
+  _fpTarget = null; _fpMatches = []; _fpActive = -1; _fpArrowed = false;
+}
+
+// Every folder already on FileDrop, parent folders included, most recently used first
+function _fpKnownFolders() {
+  const known = new Set();
+  for (const s of folderSummaries) {
+    const parts = (s.folder || '').split('/');
+    for (let i = 1; i <= parts.length; i++) {
+      const path = parts.slice(0, i).join('/');
+      if (path.trim()) known.add(path);
+    }
+  }
+  return [...known];
+}
+
+// Ignore case, spaces and dashes, so "2026-12-09-bris" finds "2026-12-09 - Brisbane"
+function _fpNorm(s) {
+  return s.toLowerCase().replace(/[\s\-_]+/g, ' ').replace(/ ?\/ ?/g, '/').trim();
+}
+
+function _fpFindMatches(typed) {
+  const q = _fpNorm(typed);
+  if (!q) return [];
+  const words = q.split(/[ /]/).filter(Boolean);
+  const found = [];
+  _fpKnownFolders().forEach((path, recency) => {
+    const n = _fpNorm(path);
+    const segs = n.split('/');
+    let rank;
+    if (n === q) rank = 0;
+    else if (n.startsWith(q)) rank = 1;
+    else if (segs.some(s => s.startsWith(q))) rank = 2;
+    else if (words.every(w => (' ' + n.replace(/\//g, ' ')).includes(' ' + w))) rank = 3;
+    else if (words.every(w => n.includes(w))) rank = 4;
+    else return;
+    found.push({ path, rank, depth: segs.length, recency });
+  });
+  found.sort((a, b) => a.rank - b.rank || a.depth - b.depth || a.recency - b.recency);
+  return found.map(f => f.path);
+}
+
+// Runs on every keystroke in a folder box
+function fpSuggest(inputEl) {
+  const typed = inputEl.value.trim();
+  if (!typed) { openFolderPicker(inputEl); return; }
+  _fpTarget = inputEl;
+  _fpArrowed = false;
+  const all = _fpFindMatches(typed);
+  _fpMatches = all.slice(0, FP_MAX_SUGGESTIONS);
+  _fpActive = _fpMatches.length ? 0 : -1;
+  const exists = _fpKnownFolders().some(f => f.trim() === typed);
+  const more = all.length - _fpMatches.length;
+  document.getElementById('folderPickerList').innerHTML = _fpMatches.map((path, i) => {
+    const cut = path.lastIndexOf('/') + 1;
+    const parent = cut ? `<span class="fp-parent">${esc(path.slice(0, cut - 1))} / </span>` : '';
+    return `<div class="fp-item${i === _fpActive ? ' active' : ''}" onclick="fpSelect(_fpMatches[${i}])">${parent}${esc(path.slice(cut))}</div>`;
+  }).join('')
+    + (more > 0 ? `<div class="fp-note">${more} more. Keep typing to narrow it down.</div>` : '')
+    + `<div class="fp-note fp-status">${exists ? '✓ This folder is already on FileDrop' : `“${esc(typed)}” would be a new folder`}</div>`;
+  _fpShowBelow(inputEl);
+}
+
+function fpKeydown(e) {
+  const dd = document.getElementById('folderPickerDropdown');
+  const open = dd.style.display === 'block' && _fpTarget === e.target;
+  if (e.key === 'Escape' || (e.key === 'Tab' && !_fpArrowed)) { if (open) _fpClose(); return; }
+  if (!open || e.isComposing) return;
+  if (!_fpMatches.length) { if (e.key === 'Enter') _fpClose(); return; }
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    const step = e.key === 'ArrowDown' ? 1 : -1;
+    // The top one starts highlighted, so the first press down moves to the second
+    _fpActive = (_fpActive + step + _fpMatches.length) % _fpMatches.length;
+    _fpArrowed = true;
+    dd.querySelectorAll('.fp-item').forEach((el, i) => {
+      el.classList.toggle('active', i === _fpActive);
+      if (i === _fpActive) el.scrollIntoView({ block: 'nearest' });
+    });
+  } else if (e.key === 'Enter' || e.key === 'Tab') {
+    if (e.key === 'Enter') e.preventDefault();
+    fpSelect(_fpMatches[_fpActive]);
+  }
+}
+
+['ownerUploadFolder', 'browseFolder', 'uploadFolderLabel'].forEach(id => {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.addEventListener('input', () => { if (!_fpFilling) fpSuggest(el); });
+  el.addEventListener('keydown', fpKeydown);
+});
+
+// What to upload into. Some folder names end in a space, which trimming would turn into a
+// different folder (and re-upload everything), so match those back to the real one.
+function folderFromBox(id) {
+  const typed = document.getElementById(id)?.value.trim() || '';
+  if (!typed) return '';
+  const known = _fpKnownFolders();
+  return known.includes(typed) ? typed : (known.find(f => f.trim() === typed) || typed);
 }
 
 function fpToggle(e, arrow) {
@@ -5881,17 +6161,18 @@ function fpToggle(e, arrow) {
 }
 
 function fpSelect(folder) {
-  if (_fpTarget) { _fpTarget.value = folder; _fpTarget.dispatchEvent(new Event('input')); }
-  document.getElementById('folderPickerDropdown').style.display = 'none';
-  _fpTarget = null;
+  if (_fpTarget) {
+    _fpTarget.value = folder;
+    _fpFilling = true;
+    try { _fpTarget.dispatchEvent(new Event('input')); } finally { _fpFilling = false; }
+  }
+  _fpClose();
 }
 
 document.addEventListener('click', e => {
   const dd = document.getElementById('folderPickerDropdown');
   if (!dd || dd.style.display === 'none') return;
-  if (!dd.contains(e.target) && e.target !== _fpTarget) {
-    dd.style.display = 'none'; _fpTarget = null;
-  }
+  if (!dd.contains(e.target) && e.target !== _fpTarget) _fpClose();
 });
 </script>
 
